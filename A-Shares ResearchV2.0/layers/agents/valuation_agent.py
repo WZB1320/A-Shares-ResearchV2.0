@@ -16,6 +16,7 @@ class ValuationAgent(BaseAnalysisAgent):
 
     MAX_TOKENS = 1600
     LLM_TEMPERATURE = 0.0
+    PROMPT_VERSION = "1.1.1"  # 1.1.1: JSON示例中加入invalidation_condition字段
 
     @property
     def dimension(self) -> str:
@@ -58,6 +59,7 @@ class ValuationAgent(BaseAnalysisAgent):
   "key_signals": ["信号1", "信号2"],
   "risk_factors": ["风险1", "风险2"],
   "recommendation": "操作建议",
+  "invalidation_condition": "若估值指标回到具体分位区间(如PE升至近1年X%分位)，本判断作废",
   "supporting_data": {{
     "pe_assessment": {{"level": "低估/合理/偏高/高估", "percentile": 70}},
     "pb_assessment": {{"level": "低估/合理/偏高/高估", "percentile": 65}},

@@ -29,6 +29,8 @@ class DimensionQuality:
     fields_pass: int = 0
     fields_warn: int = 0
     fields_fail: int = 0
+    # 数据溯源（P2-2）：该维度数据的 as-of 日期（最新数据点日期）
+    as_of: str = ""
     warnings: List[str] = field(default_factory=list)
     failures: List[str] = field(default_factory=list)
     field_details: List[FieldValidation] = field(default_factory=list)
@@ -42,6 +44,8 @@ class QualityReport:
     dimensions: Dict[str, DimensionQuality] = field(default_factory=dict)
     global_warnings: List[str] = field(default_factory=list)
     validation_timestamp: str = ""
+    # 数据溯源（P2-2）：数据来源（basic_info["来源"] 或连接器标注）
+    source_label: str = ""
 
     def has_critical_failures(self) -> bool:
         return self.overall_score < 40
@@ -124,6 +128,12 @@ class DataValidator:
         report.overall_score = int(sum(scores) / len(scores)) if scores else 0
         report.overall_grade = _score_to_grade(report.overall_score)
         report.dimensions = dims
+
+        # 数据溯源（P2-2）：提取各维度 as-of 日期 + 数据来源
+        report.source_label = str(
+            (basic_info or {}).get("来源") or "未知"
+        ) if isinstance(basic_info, dict) else "未知"
+        _extract_as_of_dates(report, tech_data, fund_data, capital_data)
 
         for dim in dims.values():
             for w in dim.warnings:
@@ -497,6 +507,52 @@ class DataValidator:
         return fv
 
 
+def _extract_as_of_dates(
+    report: QualityReport,
+    tech_data: Any,
+    fund_data: Any,
+    capital_data: Any,
+) -> None:
+    """从原始数据中提取各维度最新数据点日期，写入 DimensionQuality.as_of（P2-2）。"""
+    # tech：日线最后一条的日期
+    rows: List[Dict] = []
+    if isinstance(tech_data, list):
+        rows = [r for r in tech_data if isinstance(r, dict)]
+    elif isinstance(tech_data, dict) and isinstance(tech_data.get("tech_data"), list):
+        rows = [r for r in tech_data["tech_data"] if isinstance(r, dict)]
+    if rows:
+        last = rows[-1]
+        date = str(last.get("date") or last.get("trade_date") or "")[:10]
+        if date and report.dimensions.get("tech"):
+            report.dimensions["tech"].as_of = date
+
+    # fund：财务数据最新报告期
+    if isinstance(fund_data, dict):
+        finance = fund_data.get("finance", fund_data.get("financial_data", []))
+        if isinstance(finance, list):
+            latest = max(
+                (str(r.get("report_date") or r.get("end_date") or "")
+                 for r in finance if isinstance(r, dict)),
+                default="",
+            )
+            if latest and report.dimensions.get("fundamental"):
+                report.dimensions["fundamental"].as_of = latest[:10]
+
+    # capital：北向/融资最新交易日
+    if isinstance(capital_data, dict):
+        dates = []
+        for key in ("north", "margin"):
+            series = capital_data.get(key)
+            if isinstance(series, list):
+                for r in series:
+                    if isinstance(r, dict):
+                        d = str(r.get("trade_date") or "")[:10]
+                        if d:
+                            dates.append(d)
+        if dates and report.dimensions.get("capital"):
+            report.dimensions["capital"].as_of = max(dates)
+
+
 def _score_to_grade(score: int) -> str:
     if score >= 85:
         return "优秀"
@@ -524,14 +580,29 @@ def _quality_report_to_context(report: QualityReport) -> str:
     for dim_key, dim in report.dimensions.items():
         label = dim_names.get(dim_key, dim_key)
         status_icon = "[OK]" if dim.score >= 70 else ("[WARN]" if dim.score >= 35 else "[FAIL]")
-        lines.append(f"  {status_icon} {label}: {dim.score}/100 ({dim.grade})")
-
-        if dim.failures:
-            for f in dim.failures[:2]:
-                lines.append(f"      - FAIL: {f}")
+        as_of_note = f"，as-of {dim.as_of}" if dim.as_of else ""
+        lines.append(f"  {status_icon} {label}: {dim.score}/100 ({dim.grade}){as_of_note}")
         if dim.warnings:
             for w in dim.warnings[:2]:
                 lines.append(f"      - WARN: {w}")
+
+    # 数据溯源档案（P2-2）：来源 + 各维度 as-of + 显式缺失清单
+    lines.append("")
+    lines.append("【数据溯源档案】")
+    lines.append(f"  数据来源: {report.source_label or '未知'}")
+    missing_lines = []
+    for dim_key, dim in report.dimensions.items():
+        label = dim_names.get(dim_key, dim_key)
+        if not dim.as_of:
+            missing_lines.append(f"{label}(无日期标注)")
+        if dim.failures:
+            missing_lines.append(f"{label}缺失: {'; '.join(dim.failures[:3])}")
+    if missing_lines:
+        for m in missing_lines[:8]:
+            lines.append(f"  - {m}")
+        lines.append("  注：上述缺失维度/字段不参与评分依据，禁止将数据缺失解读为基本面/技术面恶化。")
+    else:
+        lines.append("  各维度数据齐备，无缺失字段。")
 
     if report.global_warnings:
         lines.append("")

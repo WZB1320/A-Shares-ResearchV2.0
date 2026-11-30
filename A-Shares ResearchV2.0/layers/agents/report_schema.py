@@ -29,6 +29,8 @@ class AgentReport:
     key_signals: List[str]
     risk_factors: List[str]
     recommendation: str
+    # 可证伪条件（P1-2）：本判断在什么条件下作废，供跟踪复盘；缺失表示 LLM 未输出
+    invalidation_condition: str = ""
     supporting_data: Dict[str, Any] = field(default_factory=dict)
     raw_text: str = ""
     parse_error: bool = False
@@ -36,6 +38,8 @@ class AgentReport:
     data_verification: Optional[Dict[str, Any]] = None
     # 评分-评级脱节时是否被程序纠正为标准映射（BaseAnalysisAgent/debate 写入）
     grade_corrected: bool = False
+    # Prompt 版本号（BaseAnalysisAgent 写入，经 debate 修订后仍需保留，供 A/B 归因）
+    prompt_version: str = ""
 
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)
@@ -54,6 +58,7 @@ class AgentReport:
             key_signals=_safe_str_list(d.get("key_signals", [])),
             risk_factors=_safe_str_list(d.get("risk_factors", [])),
             recommendation=_safe_str(d.get("recommendation"), ""),
+            invalidation_condition=_safe_str(d.get("invalidation_condition"), ""),
             supporting_data=d.get("supporting_data", {}) if isinstance(d.get("supporting_data"), dict) else {},
             raw_text=_safe_str(d.get("raw_text"), ""),
             # 必须透传错误/不可用标记：error_report/unavailable_report 的 dict
@@ -61,6 +66,7 @@ class AgentReport:
             parse_error=bool(d.get("parse_error", False)),
             data_verification=d.get("data_verification") if isinstance(d.get("data_verification"), dict) else None,
             grade_corrected=bool(d.get("grade_corrected", False)),
+            prompt_version=_safe_str(d.get("prompt_version"), ""),
         )
 
 
@@ -380,6 +386,7 @@ def reports_to_markdown(reports: Dict[str, AgentReport]) -> str:
 {chr(10).join(f'- {r}' for r in report.risk_factors)}
 
 **建议**: {report.recommendation}
+{chr(10).join([f'{chr(10)}**失效条件**: {report.invalidation_condition}'] if report.invalidation_condition else [])}
 """)
 
     return "\n\n".join(parts)

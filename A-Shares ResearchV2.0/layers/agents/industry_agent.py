@@ -16,6 +16,7 @@ class IndustryAgent(BaseAnalysisAgent):
 
     MAX_TOKENS = 1600
     LLM_TEMPERATURE = 0.0
+    PROMPT_VERSION = "1.1.1"  # 1.1.1: JSON示例中加入invalidation_condition字段
 
     @property
     def dimension(self) -> str:
@@ -52,6 +53,7 @@ class IndustryAgent(BaseAnalysisAgent):
   "key_signals": ["信号1", "信号2"],
   "risk_factors": ["风险1", "风险2"],
   "recommendation": "操作建议",
+  "invalidation_condition": "若行业核心变量(具体指标+阈值)证伪本判断，则作废",
   "supporting_data": {{
     "position": {{"industry": "行业名称", "peer_range": "可比公司数量"}},
     "data_coverage": {{"available": ["字段1"], "missing": ["字段2"]}}

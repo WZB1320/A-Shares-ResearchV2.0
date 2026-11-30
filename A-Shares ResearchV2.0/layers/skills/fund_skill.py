@@ -2,7 +2,7 @@ import sys
 import logging
 from pathlib import Path
 from typing import Dict, List, Optional, Any, Tuple
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import Enum
 
 logger = logging.getLogger("FundSkill")
@@ -113,6 +113,8 @@ class FundSignals:
     risk_warnings: List[str]
     # 财务数据所属报告期（供 Agent 标注口径）
     report_date: str = ""
+    # 近5期财务趋势（按报告期倒序，每期一条格式化摘要；P2-1 时间轴注入）
+    history_trend: List[str] = field(default_factory=list)
 
 
 class FundSkill:
@@ -706,6 +708,45 @@ class FundSkill:
         return z, zone
 
     @staticmethod
+    def build_history_trend(financial_data: Dict, periods: int = 5) -> List[str]:
+        """从 finance 多期列表提取近 N 期财务趋势（P2-1 单点→时间轴）。
+
+        兼容 mock/真实连接器的键名（report_date/end_date、roe、revenue_yoy 等），
+        按报告期倒序输出格式化摘要行；无多期数据时返回空列表。
+        """
+        finance = financial_data.get("finance", financial_data.get("financial_data", []))
+        if not isinstance(finance, list):
+            return []
+        rows = [r for r in finance if isinstance(r, dict)]
+        if len(rows) < 2:
+            return []
+        rows = sorted(rows, key=lambda r: str(r.get("report_date") or r.get("end_date") or ""), reverse=True)
+
+        def _num(r: Dict, *keys) -> Optional[float]:
+            for k in keys:
+                v = r.get(k)
+                if isinstance(v, (int, float)) and v != 0:
+                    return float(v)
+            return None
+
+        def _pct(v: Optional[float]) -> str:
+            return f"{v:.2f}%" if v is not None else "缺失"
+
+        lines = []
+        for r in rows[:periods]:
+            date = str(r.get("report_date") or r.get("end_date") or "未知期")
+            roe = _num(r, "roe", "净资产收益率")
+            rev_yoy = _num(r, "revenue_yoy", "revenue_growth", "营业总收入同比增长率")
+            profit_yoy = _num(r, "profit_dedt_yoy", "profit_yoy", "profit_growth", "净利润同比增长率")
+            debt = _num(r, "debt_to_assets", "debt_to_asset", "资产负债率")
+            gross = _num(r, "gross_margin_ttm", "gross_profit_margin", "销售毛利率")
+            lines.append(
+                f"{date[:10]}：ROE {_pct(roe)} | 营收同比 {_pct(rev_yoy)} | "
+                f"利润同比 {_pct(profit_yoy)} | 资产负债率 {_pct(debt)} | 毛利率 {_pct(gross)}"
+            )
+        return lines
+
+    @staticmethod
     def analyze(financial_data: Dict) -> FundSignals:
         logger.info("[FundSkill] 开始机构级基本面分析")
 
@@ -823,6 +864,9 @@ class FundSkill:
         # 报告期：合并后的 financial_data 已含连接器标注的 report_date（若有）
         report_date = str(financial_data.get("report_date") or "")
 
+        # 近5期财务趋势（P2-1）：多期列表 → 时间轴摘要，供 Agent 注入"变化"维度
+        history_trend = FundSkill.build_history_trend(financial_data)
+
         return FundSignals(
             profitability=profitability,
             balance_sheet=balance_sheet,
@@ -835,6 +879,7 @@ class FundSkill:
             research_advice=advice,
             risk_warnings=warnings,
             report_date=report_date,
+            history_trend=history_trend,
         )
 
 

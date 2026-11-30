@@ -1,0 +1,54 @@
+{
+  "stock_code": "sh600519",
+  "snapshot": "E:\\AI\\A-Shares ResearchV2.0\\A-Shares ResearchV2.0\\data\\golden\\600519_20261130.json",
+  "run_at": "2026-11-30 14:48:21",
+  "overall_score": 51,
+  "overall_grade": "中性",
+  "overall_confidence": 48,
+  "prompt_versions": {
+    "tech": null,
+    "industry": null,
+    "fund": null,
+    "risk": null,
+    "valuation": null,
+    "capital": null
+  },
+  "reports": {
+    "tech": {
+      "score": 52,
+      "grade": "中性",
+      "confidence": 65,
+      "invalidation_condition": ""
+    },
+    "industry": {
+      "score": 42,
+      "grade": "中性",
+      "confidence": 30,
+      "invalidation_condition": ""
+    },
+    "fund": {
+      "score": 68,
+      "grade": "中性偏多",
+      "confidence": 43,
+      "invalidation_condition": ""
+    },
+    "risk": {
+      "score": 48,
+      "grade": "中性偏空",
+      "confidence": 55,
+      "invalidation_condition": ""
+    },
+    "valuation": {
+      "score": 58,
+      "grade": "中性偏多",
+      "confidence": 65,
+      "invalidation_condition": ""
+    },
+    "capital": {
+      "score": 45,
+      "grade": "中性偏空",
+      "confidence": 30,
+      "invalidation_condition": ""
+    }
+  }
+}

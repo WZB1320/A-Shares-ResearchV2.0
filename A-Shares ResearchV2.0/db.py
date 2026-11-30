@@ -537,6 +537,46 @@ def _decode_outcome_row(d: Dict) -> Dict:
     return d
 
 
+# ==================== 质量 KPI（P0-3） ====================
+
+def get_recent_analysis_records(limit: int = 200) -> List[Dict]:
+    """读取最近的 N 条分析记录（含 reports_json / full_report_md / overall_confidence），
+    供 KPI 聚合（幻觉率、质量分、prompt 版本对比）使用。"""
+    conn = _get_conn()
+    try:
+        rows = conn.execute(
+            "SELECT stock_code, analyzed_at, overall_grade, overall_score, overall_confidence, "
+            "reports_json, full_report_md FROM analysis_records "
+            "ORDER BY analyzed_at DESC, id DESC LIMIT ?",
+            (limit,),
+        ).fetchall()
+        out = []
+        for r in rows:
+            d = dict(r)
+            raw = d.get("reports_json")
+            try:
+                d["reports"] = json.loads(raw) if isinstance(raw, str) and raw else {}
+            except json.JSONDecodeError:
+                d["reports"] = {}
+            d.pop("reports_json", None)
+            out.append(d)
+        return out
+    finally:
+        conn.close()
+
+
+def get_last_backtest_eval_at() -> Optional[str]:
+    """最近一次回测验证时间（backtest_outcomes.evaluate_at 最大值），供启动节流。"""
+    conn = _get_conn()
+    try:
+        row = conn.execute(
+            "SELECT MAX(evaluated_at) FROM backtest_outcomes"
+        ).fetchone()
+        return row[0] if row and row[0] else None
+    finally:
+        conn.close()
+
+
 # ==================== 兼容别名（供 chat_engine 等旧调用） ====================
 
 def cache_get_latest(stock_code: str) -> Optional[Dict]:

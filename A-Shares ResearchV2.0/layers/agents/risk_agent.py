@@ -16,6 +16,7 @@ class RiskAgent(BaseAnalysisAgent):
 
     MAX_TOKENS = 1600
     LLM_TEMPERATURE = 0.0
+    PROMPT_VERSION = "1.1.1"  # 1.1.1: JSON示例中加入invalidation_condition字段
 
     @property
     def dimension(self) -> str:
@@ -58,6 +59,7 @@ class RiskAgent(BaseAnalysisAgent):
   "key_signals": ["信号1", "信号2", "信号3"],
   "risk_factors": ["风险1", "风险2", "风险3"],
   "recommendation": "操作建议",
+  "invalidation_condition": "若风险触发条件(具体阈值)未在预期时点出现，本判断作废",
   "supporting_data": {{
     "financial_risk": {{"level": "低/中/高/极高", "debt_concern": "无/轻微/中等/严重"}},
     "market_risk": {{"level": "低/中/高/极高", "volatility_concern": "无/轻微/中等/严重"}},

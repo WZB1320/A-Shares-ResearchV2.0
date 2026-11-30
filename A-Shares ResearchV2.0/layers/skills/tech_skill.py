@@ -140,6 +140,8 @@ class TechSignals:
     medium_term_signal: str
     risk_warning: str
     research_advice: str
+    # 近60日行情摘要（P2-1 时间轴注入：区间涨跌幅/高低点/上涨占比/平均换手）
+    summary_60d: str = ""
 
 
 class TechSkill:
@@ -764,6 +766,42 @@ class TechSkill:
         )
 
     @staticmethod
+    def summarize_60d(df_data: List[Dict]) -> str:
+        """近60日行情摘要（P2-1 单点→时间轴）：区间涨跌、高低点、上涨天数占比、平均换手。
+
+        数据不足30条时返回空字符串（样本太短，摘要无参考价值）。
+        """
+        rows = [r for r in (df_data or []) if isinstance(r, dict)]
+        if len(rows) < 30:
+            return ""
+        recent = rows[-60:]
+
+        def _f(r: Dict, *keys) -> Optional[float]:
+            for k in keys:
+                v = r.get(k)
+                if isinstance(v, (int, float)):
+                    return float(v)
+            return None
+
+        closes = [c for c in (_f(r, "close", "收盘价") for r in recent) if c is not None]
+        if len(closes) < 30:
+            return ""
+        first, last = closes[0], closes[-1]
+        if first <= 0:
+            return ""
+        chg = (last - first) / first * 100
+        high = max(_f(r, "high", "最高价") or c for r, c in zip(recent, closes))
+        low = min(_f(r, "low", "最低价") or c for r, c in zip(recent, closes))
+        up_days = sum(1 for a, b in zip(closes[:-1], closes[1:]) if b > a)
+        up_ratio = up_days / max(len(closes) - 1, 1) * 100
+        turnovers = [t for t in (_f(r, "turnover", "换手率") for r in recent) if t is not None]
+        avg_turnover = f"，平均换手率{sum(turnovers)/len(turnovers):.2f}%" if turnovers else ""
+        return (
+            f"近{len(closes)}个交易日：区间涨跌幅{chg:+.1f}%，"
+            f"最高{high:.2f}元/最低{low:.2f}元，上涨天数占比{up_ratio:.0f}%{avg_turnover}"
+        )
+
+    @staticmethod
     def analyze(df_data: List[Dict]) -> TechSignals:
         logger.info("[TechSkill] 开始机构级技术分析")
 
@@ -905,7 +943,8 @@ class TechSkill:
             short_term_signal=short_signal,
             medium_term_signal=medium_signal,
             risk_warning=risk,
-            research_advice=advice
+            research_advice=advice,
+            summary_60d=TechSkill.summarize_60d(df_data)
         )
 
 

@@ -25,6 +25,21 @@ from layers.validators.hallucination_validator import (
 
 logger = logging.getLogger("BaseAnalysisAgent")
 
+# Few-shot 金样例 —— 好信号 vs 坏信号对照示例（注入 system prompt 末尾）
+# 目的：比规则条文更直观地示范"数字锚定 + 分位参照"的写法标准
+FEWSHOT_EXEMPLARS = """
+
+**信号撰写标准对照示例**（写 key_signals / risk_factors 时对齐此标准）：
+- ✅ 高质量示例（数字锚定+参照系）：
+  "换手率0.31%，处于近1年12%分位，交投清淡；融资余额5.64亿元，近10日下降9.85%，杠杆资金撤退"
+  "2026Q2（截至2026-06-30）ROE为-2.06%，经营现金流/净利润为0.3，盈利含金量存疑"
+- ❌ 低质量示例（模糊形容词，禁止模仿）：
+  "换手率极低，市场热度不足"
+  "融资余额大幅下降，资金面承压"
+  "基本面较差，需谨慎"
+- 差异要点：好信号 = 具体数值 + 参照系（分位/区间/对比基准）；坏信号 = 形容词 + 无参照
+"""
+
 
 # 量化锚定强制规则 —— 所有分析 Agent 的 prompt 通用规则
 # 目的：消除"极低/极高/大幅"等模糊描述，强制所有判断附带具体数字
@@ -46,14 +61,21 @@ QUANT_ANCHOR_RULE = """
 
 **评分-评级一致性规则**：
 - overall_score 与 grade 必须按标准映射对齐：≥90强烈看多 / 70-89看多 / 58-69中性偏多 / 42-57中性 / 30-41中性偏空 / 15-29看空 / <15强烈看空
-- 禁止评分与评级脱节（如评分45却给"看空"）。若因数据不足等因素想表达额外谨慎，应下调 overall_score，而不是单独压低 grade"""
+- 禁止评分与评级脱节（如评分45却给"看空"）。若因数据不足等因素想表达额外谨慎，应下调 overall_score，而不是单独压低 grade
+
+**可证伪性规则**：
+- JSON 输出中必须包含 "invalidation_condition" 字段（字符串）：写明本判断在什么条件下作废
+- 失效条件必须具体可验证，格式："若<触发条件+具体数值>，本判断作废"。例："若跌破MA20(22.26元)且连续3日收盘于其下方，本判断作废"
+- 禁止写"若形势变化则作废"等不可验证的空话；失效条件优先取自数据上下文中的关键支撑/阻力位或指标阈值"""
 
 
 class BaseAnalysisAgent(ABC):
     """所有分析 Agent 的抽象基类"""
-
     DEFAULT_MAX_TOKENS = 1200
     DEFAULT_TEMPERATURE = 0.0
+    # Prompt 版本号：改动 prompt（规则/结构/示例）必须递增，写入日志与报告元数据，
+    # 供 KPI 统计按版本对比幻觉率/质量分（prompt A/B 的归因依据）
+    PROMPT_VERSION = "1.0.0"
 
     def __init__(self, model_name: str = DEFAULT_MODEL, data_connector: Optional[DataConnector] = None):
         self.model_name = model_name.lower()
@@ -64,7 +86,9 @@ class BaseAnalysisAgent(ABC):
 
     def analyze(self, stock_code: str, state: Optional[Dict] = None) -> Dict:
         """标准分析流程：获取数据 → Skill计算 → LLM分析 → 返回结果"""
-        logger.info(f"[{self.__class__.__name__}] 开始分析: {stock_code}")
+        logger.info(
+            f"[{self.__class__.__name__}] 开始分析: {stock_code} | prompt_version={self.PROMPT_VERSION}"
+        )
 
         try:
             data = self._get_data(state)
@@ -105,7 +129,7 @@ class BaseAnalysisAgent(ABC):
                 raw = chat_completion(
                     model_name=self.model_name,
                     messages=[
-                        {"role": "system", "content": self._system_prompt()},
+                        {"role": "system", "content": self._system_prompt() + FEWSHOT_EXEMPLARS},
                         {"role": "user", "content": prompt}
                     ],
                     temperature=self.temperature,
@@ -141,6 +165,32 @@ class BaseAnalysisAgent(ABC):
                     report.grade_corrected = True
                     result = report.to_dict()
 
+            # confidence 公式化校准（P2-3）：不让 LLM 单方面拍脑袋。
+            # final = llm自报 × (0.5 + 0.5 × 数据完整度)——数据缺失越多，confidence 上限越低。
+            # 各 Agent 可通过覆盖 _data_completeness 提供完整度（0-1）；未提供则不做调整。
+            completeness = None
+            try:
+                completeness = self._data_completeness(signals)
+            except Exception as e:
+                logger.warning(f"[{self.__class__.__name__}] 数据完整度计算失败(跳过校准): {e}")
+            if completeness is not None and report.is_valid():
+                llm_conf = report.confidence
+                adjusted = int(round(llm_conf * (0.5 + 0.5 * max(0.0, min(1.0, completeness)))))
+                if adjusted != llm_conf:
+                    logger.info(
+                        f"[{self.__class__.__name__}] confidence 校准: {llm_conf} → {adjusted} "
+                        f"(数据完整度 {completeness:.0%}): {stock_code}"
+                    )
+                    report.confidence = adjusted
+                    result = report.to_dict()
+                result["confidence_formula"] = {
+                    "llm_confidence": llm_conf,
+                    "data_completeness": round(completeness, 3),
+                    "final": report.confidence,
+                }
+
+            result["prompt_version"] = self.PROMPT_VERSION
+
             if check is not None:
                 result["data_verification"] = check.to_dict()
                 if not check.passed:
@@ -162,6 +212,14 @@ class BaseAnalysisAgent(ABC):
             return "数据缺失"
         fmt_str = f"{{:.{precision}f}}"
         return f"{fmt_str.format(value)}{suffix}"
+
+    def _data_completeness(self, signals) -> Optional[float]:
+        """核心指标数据完整度（0-1），供 confidence 公式化校准。
+
+        返回 None 表示该维度不做完整度校准（confidence 维持 LLM 自报值）。
+        子类可覆盖：统计核心指标的 None/0 缺失占比。
+        """
+        return None
 
     @abstractmethod
     def _get_data(self, state: Optional[Dict]):

@@ -16,6 +16,7 @@ class TechAgent(BaseAnalysisAgent):
 
     MAX_TOKENS = 1200
     LLM_TEMPERATURE = 0.0
+    PROMPT_VERSION = "1.1.1"  # 1.1.1: JSON示例中加入invalidation_condition字段
 
     @property
     def dimension(self) -> str:
@@ -52,6 +53,7 @@ class TechAgent(BaseAnalysisAgent):
   "key_signals": ["信号1", "信号2", "信号3"],
   "risk_factors": ["风险1", "风险2"],
   "recommendation": "操作建议",
+  "invalidation_condition": "若跌破MA20(具体价位)且连续3日收盘于其下方，本判断作废",
   "supporting_data": {{
     "trend": {{"direction": "多/空/震荡", "strength": 60}},
     "momentum": {{"macd_status": "金叉/死叉/纠缠", "kdj_status": "超买/超卖/正常"}},
@@ -78,7 +80,7 @@ Step 4: 综合以上三步骤，计算整体强度，得出最终结论
 
     @staticmethod
     def _build_data_context(stock_code: str, signals) -> str:
-        return f"""股票代码：{stock_code}
+        context = f"""股票代码：{stock_code}
 
 【均线系统】
 多头排列：{signals.ma_system.arrangement}
@@ -113,6 +115,16 @@ J：{signals.kdj_system.j:.1f}
 评分：{signals.overall_score}/100
 短期信号：{signals.short_term_signal}
 中期信号：{signals.medium_term_signal}"""
+
+        # 近60日行情摘要（P2-1）：让 LLM 看到区间行情而非只有最新指标点
+        summary_60d = getattr(signals, "summary_60d", "") or ""
+        if summary_60d:
+            context += f"""
+
+【近60日行情摘要】
+{summary_60d}"""
+
+        return context
 
 
 def tech_agent_node(state: dict) -> dict:

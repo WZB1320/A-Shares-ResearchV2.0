@@ -4,8 +4,8 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>A股分析系统</title>
-    <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+    <script src="/static/vendor/echarts.min.js?v=2"></script>
+    <script src="/static/vendor/marked.min.js?v=2"></script>
     <style>
         :root {
             --bg-deep: #0a0e17;
@@ -392,7 +392,15 @@ let chatMessages = [];
 let charts = {};  // echart instances
 
 // ==================== 初始化 ====================
-marked.setOptions({ breaks: true, gfm: true });
+if (typeof marked === 'undefined') {
+    alert('页面脚本加载不完整（旧缓存）。请按 Ctrl+F5 强制刷新浏览器后重试。');
+    document.addEventListener('DOMContentLoaded', () => {
+        document.getElementById('analysisContent').innerHTML =
+            '<div class="placeholder"><h2>页面脚本未加载</h2><p>浏览器缓存了旧页面，请按 <b>Ctrl+F5</b> 强制刷新后重试。</p></div>';
+    });
+} else {
+    marked.setOptions({ breaks: true, gfm: true });
+}
 
 document.addEventListener('DOMContentLoaded', () => {
     if (currentChartData) {

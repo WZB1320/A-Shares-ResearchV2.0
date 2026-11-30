@@ -6,6 +6,7 @@ from typing import List, Optional
 
 from fastapi import FastAPI, Request, Form
 from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel
 
@@ -26,6 +27,7 @@ from chat_engine import chat_engine
 
 app = FastAPI()
 templates = Jinja2Templates(directory="templates")
+app.mount("/static", StaticFiles(directory="static"), name="static")
 
 reviewer = None
 
@@ -309,6 +311,39 @@ def api_chat(req: ChatRequest):
     })
 
 
+def _startup_backtest_verify():
+    """启动时后台验证到期分析（P0-4 回测常态化）。
+
+    - 节流：距上次验证 <24h 则跳过，避免每次启动重复跑
+    - 非阻塞：daemon 线程执行，网络/数据缺失时安全跳过
+    """
+    def _run():
+        try:
+            from db import get_last_backtest_eval_at
+            from datetime import datetime
+            last = get_last_backtest_eval_at()
+            if last:
+                elapsed = datetime.now() - datetime.strptime(last, "%Y-%m-%d %H:%M:%S")
+                if elapsed.total_seconds() < 24 * 3600:
+                    logging.getLogger("App").info("[App] 距上次回测验证不足24小时，跳过启动验证")
+                    return
+        except Exception:
+            pass  # 节流判断失败不阻塞验证本身
+        try:
+            from layers.backtest.runner import verify_expired_analyses
+            summaries = verify_expired_analyses()
+            if summaries:
+                logging.getLogger("App").info(
+                    f"[App] 启动回测验证完成: {list(summaries.keys())} 个展望期"
+                )
+        except Exception as e:
+            logging.getLogger("App").warning(f"[App] 启动回测验证失败(已跳过): {e}")
+
+    import threading
+    threading.Thread(target=_run, daemon=True, name="backtest-startup-verify").start()
+
+
 if __name__ == "__main__":
+    _startup_backtest_verify()
     import uvicorn
     uvicorn.run(app, host="127.0.0.1", port=8080)

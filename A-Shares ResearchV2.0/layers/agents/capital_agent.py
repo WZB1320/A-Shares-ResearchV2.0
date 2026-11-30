@@ -16,6 +16,7 @@ class CapitalAgent(BaseAnalysisAgent):
 
     MAX_TOKENS = 1200
     LLM_TEMPERATURE = 0.0
+    PROMPT_VERSION = "1.1.1"  # 1.1.1: JSON示例中加入invalidation_condition字段
 
     @property
     def dimension(self) -> str:
@@ -52,6 +53,7 @@ class CapitalAgent(BaseAnalysisAgent):
   "key_signals": ["信号1", "信号2", "信号3"],
   "risk_factors": ["风险1", "风险2"],
   "recommendation": "操作建议",
+  "invalidation_condition": "若资金流向反转(如融资余额连续X日净流入超X元)，本判断作废",
   "supporting_data": {{
     "northbound": {{"trend": "流入/流出/均衡", "attitude": "积极/中性/谨慎"}},
     "main_force": {{"intent": "建仓/出货/观望", "strength": "强/中/弱"}},

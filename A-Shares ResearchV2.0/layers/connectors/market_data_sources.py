@@ -426,6 +426,33 @@ class AkShareDataSource(MarketDataSourceBase):
                     }
             except Exception:
                 pass
+            # 东财 spot 全市场表被限频/拒绝时的兜底：新浪行情（名称+价格）+ 巨潮资料（行业）
+            try:
+                import requests
+                prefix = "sh" if code.startswith(("6", "9")) else "sz"
+                resp = requests.get(
+                    f"https://hq.sinajs.cn/list={prefix}{code}",
+                    headers={"Referer": "https://finance.sina.com.cn"}, timeout=10,
+                )
+                resp.encoding = "gbk"
+                parts = resp.text.split('"')[1].split(",")
+                if len(parts) >= 10 and parts[3]:
+                    prev_close = float(parts[2]) if parts[2] else 0
+                    price = float(parts[3])
+                    info = {
+                        "股票代码": code, "名称": parts[0], "行业": "", "来源": "akshare(sina)",
+                        "最新价": price,
+                        "涨跌幅": round((price / prev_close - 1) * 100, 2) if prev_close > 0 else 0.0,
+                    }
+                    try:
+                        prof = ak.stock_profile_cninfo(symbol=code)
+                        if prof is not None and not prof.empty and "所属行业" in prof.columns:
+                            info["行业"] = str(prof.iloc[0].get("所属行业", "") or "")
+                    except Exception:
+                        pass
+                    return info
+            except Exception:
+                pass
             return {"股票代码": code, "行业": "", "来源": "akshare", "_no_data": True}
         except Exception as e:
             logger.warning(f"[AkShare] basic_info(A股) 获取失败({stock_code}): {e}")
@@ -625,9 +652,28 @@ class AkShareDataSource(MarketDataSourceBase):
             start = (datetime.now() - timedelta(days=365 * 2)).strftime("%Y%m%d")
             end = datetime.now().strftime("%Y%m%d")
 
-            df = ak.stock_zh_a_hist(symbol=code, period="daily",
-                                    start_date=start, end_date=end, adjust="qfq")
-            if df.empty:
+            df = None
+            try:
+                # 主源：东财 hist（反爬 WAF 可能拒绝本机连接）
+                df = ak.stock_zh_a_hist(symbol=code, period="daily",
+                                        start_date=start, end_date=end, adjust="qfq")
+            except Exception as e:
+                logger.warning(f"[AkShare] stock_zh_a_hist 失败，尝试新浪/腾讯备用源({stock_code}): {e}")
+
+            # 备用链：新浪 daily → 腾讯 hist_tx（列名英文，_compute_tech_indicators 已兼容）
+            if df is None or df.empty:
+                symbol = f"sh{code}" if code.startswith(("6", "9")) else f"sz{code}"
+                for fn in (ak.stock_zh_a_daily, ak.stock_zh_a_hist_tx):
+                    try:
+                        df = fn(symbol=symbol, start_date=start, end_date=end, adjust="qfq")
+                        if not df.empty:
+                            logger.info(f"[AkShare] 备用源 {fn.__name__} 成功({symbol})")
+                            break
+                    except Exception as e:
+                        logger.warning(f"[AkShare] 备用源 {fn.__name__} 失败({symbol}): {e}")
+                        df = None
+
+            if df is None or df.empty:
                 logger.warning(f"[AkShare] A股{code} 无日线数据")
                 return pd.DataFrame()
 
@@ -650,6 +696,41 @@ class AkShareDataSource(MarketDataSourceBase):
             price = basic.get("最新价") or None
             pe = val.get("市盈率") or None
             pb = val.get("市净率") or None
+
+            # 东财 spot 限频导致 PE/PB 缺失时的兜底：百度估值（含历史序列，可支撑分位数）
+            if not pe or not pb:
+                try:
+                    import akshare as ak
+                    code = self._clean_ashare_code(stock_code)
+
+                    def _baidu_series(indicator: str) -> List[float]:
+                        df = ak.stock_zh_valuation_baidu(symbol=code, indicator=indicator, period="全部")
+                        if df is None or df.empty or "value" not in df.columns:
+                            return []
+                        return [float(v) for v in df["value"].dropna().tolist() if float(v) > 0]
+
+                    pe_history = _baidu_series("市盈率(TTM)")
+                    pb_history = _baidu_series("市净率")
+                    if pe_history and not pe:
+                        pe = round(pe_history[-1], 2)
+                    if pb_history and not pb:
+                        pb = round(pb_history[-1], 2)
+                    if pe_history or pb_history:
+                        logger.info(
+                            f"[AkShare] 百度估值兜底成功({code}): PE历史{len(pe_history)}条 PB历史{len(pb_history)}条"
+                        )
+                        return {
+                            "price": price,
+                            "pe_ttm": pe,
+                            "pb": pb,
+                            "pe_history": [round(v, 2) for v in pe_history[-500:]],
+                            "pb_history": [round(v, 2) for v in pb_history[-500:]],
+                            "pe_10_avg": round(sum(pe_history[-2500:]) / max(len(pe_history[-2500:]), 1), 2)
+                            if pe_history else None,
+                        }
+                except Exception as e:
+                    logger.warning(f"[AkShare] 百度估值兜底失败({stock_code}): {e}")
+
             return {
                 "price": price,
                 # 0 表示缺失而非真实估值，转 None 防止下游把 0 当"极低估值"加分

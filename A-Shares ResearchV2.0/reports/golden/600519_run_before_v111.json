@@ -1,0 +1,54 @@
+{
+  "stock_code": "600519",
+  "snapshot": "E:\\AI\\A-Shares ResearchV2.0\\A-Shares ResearchV2.0\\data\\golden\\600519_20261130.json",
+  "run_at": "2026-11-30 16:04:41",
+  "overall_score": 52,
+  "overall_grade": "中性",
+  "overall_confidence": 55,
+  "prompt_versions": {
+    "fund": "1.1.1",
+    "tech": "1.1.1",
+    "valuation": "1.1.1",
+    "risk": "1.1.1",
+    "capital": "1.1.1",
+    "industry": "1.1.1"
+  },
+  "reports": {
+    "fund": {
+      "score": 67,
+      "grade": "中性偏多",
+      "confidence": 43,
+      "invalidation_condition": "若下一报告期ROE跌破15%（较当前24.47%下滑超9个百分点）或Piotroski F-Score降至3/9以下，本判断作废。"
+    },
+    "tech": {
+      "score": 42,
+      "grade": "中性",
+      "confidence": 65,
+      "invalidation_condition": "若收盘价跌破MA20（约1350元，以实际均线值为准）且连续3日收盘于其下方，本判断作废"
+    },
+    "valuation": {
+      "score": 58,
+      "grade": "中性偏多",
+      "confidence": 75,
+      "invalidation_condition": "若PE_TTM升至近十年50%分位以上（对应PE>30.1x，股价>1965.01元），或PB回升至历史50%分位以上（PB>9.20x），本判断作废。"
+    },
+    "risk": {
+      "score": 55,
+      "grade": "中性",
+      "confidence": 62,
+      "invalidation_condition": "若股价跌破MA20且连续3日收盘于其下方，或单日跌幅超过VaR(95%)阈值1.92%、区间回撤超过最大回撤24.3%，本判断作废。"
+    },
+    "capital": {
+      "score": 45,
+      "grade": "中性偏空",
+      "confidence": 55,
+      "invalidation_condition": "若融资余额连续3日净流出且累计降幅超过5%（即减少超8.66亿元），或融资余额单日变化超过±3%，本中性判断作废"
+    },
+    "industry": {
+      "score": 40,
+      "grade": "中性",
+      "confidence": 30,
+      "invalidation_condition": "若补充数据后行业综合评分升至58及以上（对应中性偏多区间），或个股ROE（报告期明确后）跌破15%，本中性判断作废。"
+    }
+  }
+}

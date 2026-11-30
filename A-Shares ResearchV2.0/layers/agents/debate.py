@@ -222,6 +222,9 @@ def revise_report(
                     supporting_data=original_report.supporting_data,
                     raw_text=raw_text,
                     data_verification=original_report.data_verification,
+                    # 修订不改变这些字段：可证伪条件与 prompt 版本随原报告保留
+                    invalidation_condition=original_report.invalidation_condition,
+                    prompt_version=original_report.prompt_version,
                 )
 
                 # 评分-评级一致性兜底（与 BaseAnalysisAgent 同规则）：脱节 ≥2 档按标准映射纠正

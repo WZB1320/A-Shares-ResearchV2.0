@@ -18,6 +18,7 @@ class FundAgent(BaseAnalysisAgent):
 
     dimension = "fund"
     MAX_TOKENS = 2000
+    PROMPT_VERSION = "1.1.1"  # 1.1.1: JSON示例中加入invalidation_condition字段
 
     def __init__(self, model_name: str = DEFAULT_MODEL, data_connector: Optional[DataConnector] = None):
         super().__init__(model_name, data_connector)
@@ -53,6 +54,7 @@ class FundAgent(BaseAnalysisAgent):
   "key_signals": ["信号1", "信号2", "信号3"],
   "risk_factors": ["风险1", "风险2"],
   "recommendation": "操作建议",
+  "invalidation_condition": "若下一报告期核心财务指标(如ROE跌破X%)证伪本判断，则作废",
   "supporting_data": {{
     "profitability": {{"quality": "高/中/低", "roe_level": "优秀/良好/一般/差"}},
     "growth": {{"stage": "高速增长/稳健增长/低速/衰退", "sustainability": "高/中/低"}},
@@ -139,6 +141,32 @@ Piotroski F-Score：{signals.financial_health.piotroski_f}/9（{signals.financia
 Altman Z-Score：{signals.financial_health.altman_z}（{signals.financial_health.altman_zone}）
 评分：{signals.overall_score}/100
 评级：{signals.investment_grade}"""
+
+        # 近5期财务趋势（P2-1）：单点 → 时间轴，让 LLM 看到"变化"而非只有最新一期
+        history_trend = getattr(signals, "history_trend", None) or []
+        if history_trend:
+            lines = "\n".join(f"- {t}" for t in history_trend)
+            context += f"""
+
+【近5期财务趋势（按报告期倒序，用于判断趋势方向；历史期数据仅可用于趋势对比，禁止当作当前状态引用）】
+{lines}"""
+
+        return context
+
+    def _data_completeness(self, signals) -> Optional[float]:
+        """核心财务指标完整度，供 confidence 公式化校准"""
+        metrics = [
+            signals.profitability.roe_ttm,
+            signals.profitability.net_margin,
+            signals.profitability.gross_margin,
+            signals.growth.revenue_growth_yoy,
+            signals.growth.profit_growth_yoy,
+            signals.balance_sheet.debt_to_asset,
+            signals.balance_sheet.current_ratio,
+            signals.cash_flow.ocf_to_net_profit,
+        ]
+        valid = sum(1 for v in metrics if v is not None and v != 0)
+        return valid / len(metrics)
 
 
 def fund_agent_node(state: dict) -> dict:
